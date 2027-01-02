@@ -49,3 +49,19 @@ i686-w64-mingw32-gcc -shared -O2 -o d3d8.dll d3d8_passthrough.c d3d8.def -static
 ```
 
 产物 `d3d8.dll`（44,738 B，sha256 `8b6b1c276b816b91ac516dedb505287d8c336f806e21edf0c4595cb6715e8d0a`）部署位置：`Client\d3d8.dll`（V 与 V1.0 两版发布包均含）、`releases/V/Client补丁/d3d8.dll`、`releases/V1.0/Client补丁/d3d8.dll`。
+
+## 2027-01-02 修复（PR #15）：连发免门禁 + 保存即时生效 + V 版补齐登录器功能
+
+登录器（万能一键登录器 / 玩家联机版登录器）里的「连发设置」原先受两处限制：
+
+1. `apply_input_mods()` 开头 `if (!g_gate_on) return;` —— 只有 GM 在网页 GM「账号与角色」里点亮「OP·105度游戏管家」开关的角色，连发才生效；默认未开启。
+2. 连发配置只在客户端启动时读一次 `qol.ini`，登录器保存后必须重启游戏。
+
+本次修改：
+
+- **连发免门禁**：`apply_input_mods()` 中把连发（turbo）相位翻转移到门禁判断之前；其余 105度管家功能（面板 `~`、霸体药水注入等）仍按原 GM 门禁控制；
+- **保存即时生效**：新增 `reload_turbo_if_changed()`，`on_timer` 每 0.5 秒检查 `qol.ini` 修改时间，变化即热重载 `[action] turbo_enable` 与 `[turbo] slotN_vk/ms/on`，游戏运行中保存连发设置约 1 秒内生效，无需重启客户端（日志 `turbo hot-reload: ...`）；
+- **V 版（原版净化版）补齐**：`Client\act8qol.dll`、`qol.ini`、`qol_db.txt`、`qol_bg.bmp`、`qol_abyss.bmp`（V 版 `version.dll` 原本就会加载 `act8qol.dll`，只是包内缺文件），使 V 版登录器显示的全部功能（连发设置、FPS计数板、图鉴词典）都可用；
+- 四个登录器（V / V1.0 万能一键 + 玩家联机版）提示文案更新为「保存后即时生效（无需重启；无需 GM/管家权限）」。
+
+重新编译 `act8qol.dll`：319,063 B → **320,481 B**，sha256 `dfe358dca12d3ba2...`；四个登录器 exe 同步重编。

@@ -125,6 +125,8 @@ static int  g_hover = -1;                /* 快捷行囊页：鼠标悬停的行
 typedef struct { int vk; int dik; int ms; int on; char name[16]; } TurboSlot;
 #define TURBO_SLOTS 12
 static TurboSlot g_slot[TURBO_SLOTS];
+static ULONGLONG qol_file_stamp(const char *path);
+static ULONGLONG g_turbo_ini_stamp = 0;   /* qol.ini 最后写入时间：登录器保存连发设置后热重载 */
 
 /* ---------------- 上帝模式（page 5，2026-12-20 phase13） ----------------
  * ① 无限霸体（开关；s186 由「免疫伤害」改名——服务端效果不变：受到致命伤害不会死亡并瞬间回满 HP/MP）
@@ -571,6 +573,7 @@ static void load_config(void)
     qlog("config loaded: toggle_vk=%02x turbo=%d pick=%d pick_vk=%02x slots=%d god_immune=%d god_key=%02x disj_vk=%02x sell_vk=%02x fr_vk=%02x disj_mask=%d disj_lv=%d-%d sell_mask=%d sell_lv=%d-%d",
          g_toggle_vk, g_turbo, g_pick, g_pick_vk, TURBO_SLOTS, g_god_immune, g_god_key, g_disj_vk, g_sell_vk, g_fr_vk,
          g_disj_mask, g_disj_lv_min, g_disj_lv_max, g_sell_mask, g_sell_lv_min, g_sell_lv_max);
+    g_turbo_ini_stamp = qol_file_stamp(g_ini);
 }
 
 static void save_config(void)
@@ -9027,9 +9030,56 @@ static void kb_hook_sync(void)
     }
 }
 
+/* 2027-01-02：连发热重载 —— 登录器「连发设置」保存 qol.ini 后，游戏运行中 1 秒内生效，无需重启客户端 */
+static ULONGLONG qol_file_stamp(const char *path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!path || !path[0]) return 0;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &d)) return 0;
+    return ((ULONGLONG)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime;
+}
+
+static void reload_turbo_if_changed(void)
+{
+    static DWORD last_chk = 0;
+    DWORD now = GetTickCount();
+    ULONGLONG st;
+    int i, nt, changed = 0;
+    if (!g_ini[0]) return;
+    if ((int)(now - last_chk) >= 0 && now - last_chk < 500) return;
+    last_chk = now;
+    st = qol_file_stamp(g_ini);
+    if (st == 0 || st == g_turbo_ini_stamp) return;
+    g_turbo_ini_stamp = st;
+    nt = (int)GetPrivateProfileIntA("action", "turbo_enable", 0, g_ini) ? 1 : 0;
+    if (nt != g_turbo) { g_turbo = nt; changed = 1; }
+    for (i = 0; i < TURBO_SLOTS; i++) {
+        char k[32];
+        TurboSlot *s = &g_slot[i];
+        int nvk, nms, non, ndik;
+        _snprintf(k, sizeof(k), "slot%d_vk", i); k[sizeof(k) - 1] = 0;
+        nvk = (int)GetPrivateProfileIntA("turbo", k, 0, g_ini);
+        _snprintf(k, sizeof(k), "slot%d_ms", i); k[sizeof(k) - 1] = 0;
+        nms = clamp_int((int)GetPrivateProfileIntA("turbo", k, 100, g_ini), 1, 2000);
+        _snprintf(k, sizeof(k), "slot%d_on", i); k[sizeof(k) - 1] = 0;
+        non = (int)GetPrivateProfileIntA("turbo", k, 1, g_ini);
+        ndik = (nvk > 0) ? vk_to_dik(nvk) : 0;
+        if (nvk > 0 && !ndik) ndik = (int)MapVirtualKeyA((UINT)nvk, 0);
+        if (nvk > 0 && !ndik) ndik = 0;
+        if (s->vk != nvk || s->ms != nms || s->dik != ndik || s->on != non) {
+            s->vk = nvk; s->ms = nms; s->dik = ndik; s->on = non;
+            vk_name(nvk, s->name);
+            changed = 1;
+        }
+    }
+    if (changed)
+        qlog("turbo hot-reload: enabled=%d slot0_vk=%d slot0_ms=%d slot0_on=%d", g_turbo, g_slot[0].vk, g_slot[0].ms, g_slot[0].on);
+}
+
 static void on_timer(void)
 {
     DWORD now = GetTickCount();
+    reload_turbo_if_changed();
     static DWORD t_last = 0;
     static LONG f_last = 0;
     static int prev_down = 0, fps_shown = 0, panel_shown = 0;
@@ -9743,7 +9793,7 @@ static void apply_input_mods(BYTE *buf, DWORD cb)
     int i;
     if (cb < 256) return;
     now = GetTickCount();
-    if (!g_gate_on) return;   /* 未由 GM 开启「OP·105度游戏管家」的角色：连发 / 一键拾取都不生效 */
+    /* 2027-01-02：连发为登录器功能，不再依赖 GM/105度游戏管家门禁；保存 qol.ini 后热重载即生效 */
     if (g_turbo) {
         static DWORD last[TURBO_SLOTS];
         static BYTE ph[TURBO_SLOTS];
@@ -9763,6 +9813,7 @@ static void apply_input_mods(BYTE *buf, DWORD cb)
             }
         }
     }
+    if (!g_gate_on) return;   /* 其余 105度游戏管家功能（面板 / 霸体药水注入等）仍受 GM 门禁控制 */
     /* 2026-12-21：旧的「自动拾取（160ms 相位模拟 DIK_X）」已移除 —— 改为「一键拾取」：热键经控制口发 qol pickall，
      * 由服务端按正常 GET_ITEM 规则把本房间可拾取物品逐个拾取一次（见 on_timer 热键段），不再伪造 X 键输入 */
     /* s194 无限霸体药水：把快捷栏1（DIK_1）在 DInput 状态里按下 ~70ms，形成一次真实点按（客户端按正常右键/快捷栏流程发 USE_STACKABLE） */
