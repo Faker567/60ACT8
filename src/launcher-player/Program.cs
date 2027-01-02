@@ -1134,7 +1134,7 @@ namespace Act8Launcher
             _chkEnable.Location = new Point(20, 46); _chkEnable.Size = new Size(250, 24);
             _chkEnable.BackColor = card.BackColor;
             card.Controls.Add(_chkEnable);
-            QolUi.Lbl(card, "客户端启动时读取；保存后需重启游戏客户端生效", 300, 46, 452, 24, QolUi.CGray, QolUi.FSmall);
+            QolUi.Lbl(card, "保存后即时生效（无需重启客户端；无需 GM/管家权限）", 300, 46, 452, 24, QolUi.CGray, QolUi.FSmall);
 
             for (int c = 0; c < 2; c++)
             {
@@ -1296,7 +1296,7 @@ namespace Act8Launcher
                     if (_vk[i] > 0) bound++;
                 }
                 ini.Save(_iniPath);
-                string msg = "已保存到 qol.ini（启用=" + (_chkEnable.Checked ? "1" : "0") + "，已绑定 " + bound + " 个槽位）；重启游戏客户端后生效";
+                string msg = "已保存到 qol.ini（启用=" + (_chkEnable.Checked ? "1" : "0") + "，已绑定 " + bound + " 个槽位）；连发无需 GM/管家权限，保存即时生效";
                 SetStatus(msg, _chkEnable.Checked && bound == 0 ? QolUi.CGold : QolUi.CGreen);
                 if (_log != null) _log("连发配置已写入 " + _iniPath + "（" + msg + "）");
             }
